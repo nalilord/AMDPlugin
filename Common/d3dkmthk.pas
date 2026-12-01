@@ -512,6 +512,7 @@ type
     PowerStateOverride: UCHAR; // Overrides dxgkrnls power view of linked adapters.
   end;
 
+  // d3dkmdt.h declares these structures inside #pragma pack(push, 1).
   DXGK_NODEMETADATA = packed record
     EngineType: DXGK_ENGINE_TYPE;
     FriendlyName: Array[0..DXGK_MAX_METADATA_NAME_LENGTH-1] of WideChar;

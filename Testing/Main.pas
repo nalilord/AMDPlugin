@@ -115,10 +115,8 @@ begin
   begin
     Adapter:=FADL.Adapters[cbAdapter.ItemIndex];
 
-    if Adapter.HasTemp then
-      edTemp.Text:=Format('%d/%d', [Adapter.TempEdge, Adapter.TempHotspot])
-    else
-      edTemp.Text:='N/A';
+    edTemp.Text:=FormatStat(Adapter.TempEdge, Adapter.HasTempEdge) + '/' +
+      FormatStat(Adapter.TempHotspot, Adapter.HasTempHotspot);
     edFan.Text:=FormatStat(Adapter.FanRPM, Adapter.HasFanRPM);
     edLoad.Text:=FormatStat(Adapter.Activity, Adapter.HasActivity);
     edClock.Text:=FormatStat(Adapter.Clock, Adapter.HasClock);
@@ -177,6 +175,8 @@ begin
     Lines.Add(Format('Driver: %s (%s)', [Adapter.DriverVersion, Adapter.DriverDate]));
     Lines.Add(Format('Overdrive: supported=%s, enabled=%s, version=%d', [BoolToStr(Adapter.OverdriveSupported, True), BoolToStr(Adapter.OverdriveEnabled, True), Adapter.APIVersion]));
     Lines.Add(Format('PMLog: supported=%s, sharedMemorySupported=%s, backend=%s', [BoolToStr(Adapter.PMLogSupported, True), BoolToStr(Adapter.PMLogSharedMemorySupported, True), FADL.PMLogBackendName[Adapter]]));
+    if Assigned(FD3DKMT) then
+      Lines.Add(Format('D3DKMT nodes: reported=%d, listed=%d, metadata unavailable=%d', [FD3DKMT.NodeCount, FD3DKMT.NodeEngines.Count, FD3DKMT.NodeMetadataFailures]));
     Lines.Add('');
     Lines.Add('Supported PMLog sensors:');
 

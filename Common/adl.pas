@@ -80,7 +80,8 @@ type
     FPMLogSensorList: PInteger;
     FSensorSupported: Array[ADLSensorType] of Boolean;
     FSensorValues: Array[ADLSensorType] of Integer;
-    FHasTemp: Boolean;
+    FHasTempEdge: Boolean;
+    FHasTempHotspot: Boolean;
     FHasFan: Boolean;
     FHasFanRPM: Boolean;
     FHasActivity: Boolean;
@@ -89,6 +90,7 @@ type
     FHasMemory: Boolean;
     FHasBusSpeed: Boolean;
     FHasBusLanes: Boolean;
+    function GetHasTemp: Boolean;
   public
     function IsLocation(ABusNumber, ADeviceNumber, AFunctionNumber: Integer): Boolean;
     function SensorSupported(ASensor: ADLSensorType): Boolean;
@@ -133,7 +135,9 @@ type
     property BusLanesMax: Integer read FBusLanesMax;
     property DriverDate: String read FDriverDate;
     property DriverVersion: String read FDriverVersion;
-    property HasTemp: Boolean read FHasTemp;
+    property HasTemp: Boolean read GetHasTemp;
+    property HasTempEdge: Boolean read FHasTempEdge;
+    property HasTempHotspot: Boolean read FHasTempHotspot;
     property HasFan: Boolean read FHasFan;
     property HasFanRPM: Boolean read FHasFanRPM;
     property HasActivity: Boolean read FHasActivity;
@@ -481,6 +485,10 @@ begin
             ApplyPMLogData(Adapter, LogData)
           else
           begin
+            Adapter.FHasTempEdge:=False;
+            Adapter.FHasTempHotspot:=False;
+            Adapter.FTempEdge:=0;
+            Adapter.FTempHotspot:=0;
             if (IsSupported <> 0) AND (IsEnabled <> 0) AND (Version = 7) then
             begin
               if (@FOverdriveN_Temperature <> nil) AND
@@ -488,7 +496,7 @@ begin
                  (FOverdriveN_Temperature(FADL2Context, AdapterInfo.iAdapterIndex, Integer(CORE), Adapter.FTempHotspot) = ADL_OK) then
               begin
                 Adapter.FTempHotspot:=Adapter.FTempHotspot div 1000;
-                Adapter.FHasTemp:=True;
+                Adapter.FHasTempHotspot:=True;
               end;
 
               if (@FOverdriveN_FanControlGet <> nil) AND
@@ -531,7 +539,7 @@ begin
                  (FOverdrive5_Temperature(AdapterInfo.iAdapterIndex, 0, AdapterTemp) = ADL_OK) then
               begin
                 Adapter.FTempHotspot:=AdapterTemp.iTemperature div 1000;
-                Adapter.FHasTemp:=True;
+                Adapter.FHasTempHotspot:=True;
               end;
 
               AdapterFanSpeedInfo.iSize:=SizeOf(AdapterFanSpeedInfo);
@@ -667,6 +675,11 @@ begin
     AAdapter.FPMLogBackend:=plbLegacyQuery;
 end;
 
+function TADLAdapter.GetHasTemp: Boolean;
+begin
+  Result:=FHasTempEdge or FHasTempHotspot;
+end;
+
 procedure TADL.ApplyPMLogData(AAdapter: TADLAdapter; const ALogData: TADLPMLogDataOutput);
 var
   S: ADLSensorType;
@@ -698,11 +711,6 @@ begin
           PMLOG_CLK_UVDCLK2: ;
           PMLOG_CLK_VCECLK: ;
           PMLOG_CLK_VCNCLK: ;
-          PMLOG_TEMPERATURE_EDGE:
-          begin
-            AAdapter.FTempEdge:=value;
-            AAdapter.FHasTemp:=True;
-          end;
           PMLOG_TEMPERATURE_MEM: ;
           PMLOG_TEMPERATURE_VRVDDC: ;
           PMLOG_TEMPERATURE_VRMVDD: ;
@@ -737,26 +745,9 @@ begin
           PMLOG_TEMPERATURE_VRSOC: ;
           PMLOG_TEMPERATURE_VRMVDD0: ;
           PMLOG_TEMPERATURE_VRMVDD1: ;
-          PMLOG_TEMPERATURE_HOTSPOT:
-          begin
-            AAdapter.FTempHotspot:=value;
-            AAdapter.FHasTemp:=True;
-          end;
-          PMLOG_TEMPERATURE_GFX:
-          begin
-            if NOT AAdapter.FHasTemp then
-              AAdapter.FTempEdge:=value;
-            AAdapter.FHasTemp:=True;
-          end;
           PMLOG_TEMPERATURE_SOC: ;
           PMLOG_GFX_POWER: ;
           PMLOG_GFX_CURRENT: ;
-          PMLOG_TEMPERATURE_CPU:
-          begin
-            if NOT AAdapter.FHasTemp then
-              AAdapter.FTempEdge:=value;
-            AAdapter.FHasTemp:=True;
-          end;
           PMLOG_CPU_POWER: ;
           PMLOG_CLK_CPUCLK: ;
           PMLOG_THROTTLER_STATUS: ;
@@ -811,6 +802,23 @@ begin
           PMLOG_MAX_SENSORS_REAL: ;
         end;
     end;
+
+  S:=PMLOG_TEMPERATURE_EDGE;
+  if not AAdapter.FSensorSupported[S] then
+    S:=PMLOG_TEMPERATURE_GFX;
+  if not AAdapter.FSensorSupported[S] then
+    S:=PMLOG_TEMPERATURE_CPU;
+  AAdapter.FHasTempEdge:=AAdapter.FSensorSupported[S];
+  if AAdapter.FHasTempEdge then
+    AAdapter.FTempEdge:=AAdapter.FSensorValues[S]
+  else
+    AAdapter.FTempEdge:=0;
+
+  AAdapter.FHasTempHotspot:=AAdapter.FSensorSupported[PMLOG_TEMPERATURE_HOTSPOT];
+  if AAdapter.FHasTempHotspot then
+    AAdapter.FTempHotspot:=AAdapter.FSensorValues[PMLOG_TEMPERATURE_HOTSPOT]
+  else
+    AAdapter.FTempHotspot:=0;
 end;
 
 procedure TADL.StopPMLog(AAdapter: TADLAdapter);

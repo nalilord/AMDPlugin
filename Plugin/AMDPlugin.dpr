@@ -2,8 +2,11 @@
 {                                                       }
 {       AMDPlugin - Rainmeter AMD GPU Plugin            }
 {                                                       }
-{       Version 0.9                                     }
+{       Version 0.10                                    }
 {                                                       }
+{       2026-12-01 - 0.10                               }
+{         Refresh APU temperatures on every PMLog poll  }
+{         Keep GPU nodes when metadata is unavailable   }
 {       2026-07-09 - 0.9                                }
 {         Added ADL2 shared-memory PMLog telemetry      }
 {         Added APU-friendly adapter enumeration        }
@@ -315,7 +318,7 @@ end;
 
 function GetPluginVersion: Cardinal; stdcall;
 begin
-  Result:=9;
+  Result:=10;
 end;
 
 function GetPluginAuthor: PWideChar; stdcall;

@@ -28,6 +28,7 @@ type
     FSharedUsage: UInt64;
     FDedicatedUsage: UInt64;
     FNodeEngines: TDictionary<Cardinal,TD3DKMTNodeEngine>;
+    FNodeMetadataFailures: Cardinal;
     FQPCFreq: Int64;
   protected
     procedure Initialize;
@@ -41,6 +42,8 @@ type
     property DedicatedLimit: UInt64 read FDedicatedLimit;
     property SharedUsage: UInt64 read FSharedUsage;
     property DedicatedUsage: UInt64 read FDedicatedUsage;
+    property NodeCount: Cardinal read FNodeCount;
+    property NodeMetadataFailures: Cardinal read FNodeMetadataFailures;
     property NodeEngines: TDictionary<Cardinal,TD3DKMTNodeEngine> read FNodeEngines;
   end;
 
@@ -118,8 +121,18 @@ begin
       QueryPerformanceCounter(NowQPC);
 
       // Query nodes
-      for I:=0 to FNodeCount - 1 do
+      FNodeMetadataFailures:=0;
+      for I:=0 to Integer(FNodeCount) - 1 do
       begin
+        // NodeCount is authoritative. Metadata only supplies the type/name,
+        // so a driver metadata failure must not remove an otherwise valid node.
+        Engine.Id:=I;
+        Engine.Typ:=DXGK_ENGINE_TYPE_OTHER;
+        Engine.Name:=Format('Node %d', [I]);
+        Engine.LastTime:=0;
+        Engine.LastQPC:=NowQPC;
+        Engine.UsagePercent:=0.0;
+
         ZeroMemory(@QueryAdapterInfo, SizeOf(QueryAdapterInfo));
         ZeroMemory(@NodeMetaData, SizeOf(NodeMetaData));
 
@@ -132,15 +145,12 @@ begin
 
         if Succeeded(D3DKMTQueryAdapterInfo(QueryAdapterInfo)) then
         begin
-          Engine.Id:=I;
           Engine.Typ:=NodeMetaData.NodeData.EngineType;
           Engine.Name:=IfThen(Trim(String(NodeMetaData.NodeData.FriendlyName)) = '', Format('%s %d', [TDXGKEngineTypeName[NodeMetaData.NodeData.EngineType], I]), String(NodeMetaData.NodeData.FriendlyName));
-          Engine.LastTime:=0;
-          Engine.LastQPC:=NowQPC;
-          Engine.UsagePercent:=0.0;
+        end else
+          Inc(FNodeMetadataFailures);
 
-          FNodeEngines.Add(I, Engine);
-        end;
+        FNodeEngines.Add(I, Engine);
       end;
 
       // Query segment size
