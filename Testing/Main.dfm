@@ -244,9 +244,9 @@ object frmMain: TfrmMain
   end
   object memDiagnostics: TMemo
     Left = 8
-    Top = 216
+    Top = 260
     Width = 840
-    Height = 265
+    Height = 221
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
@@ -260,12 +260,52 @@ object frmMain: TfrmMain
   end
   object lblDiagnostics: TLabel
     Left = 8
-    Top = 192
+    Top = 236
     Width = 91
     Height = 21
     AutoSize = False
     Caption = 'Diagnostics:'
     Layout = tlCenter
+  end
+  object gbAPU: TGroupBox
+    Left = 8
+    Top = 188
+    Width = 840
+    Height = 42
+    Caption = ' CPU / SoC (PMLog) '
+    TabOrder = 11
+    object lblCPUTemperature: TLabel
+      Left = 12
+      Top = 19
+      Width = 190
+      Height = 13
+      AutoSize = False
+      Caption = 'CPU temp: N/A'
+    end
+    object lblCPUClock: TLabel
+      Left = 216
+      Top = 19
+      Width = 190
+      Height = 13
+      AutoSize = False
+      Caption = 'CPU clock: N/A'
+    end
+    object lblSoCTemperature: TLabel
+      Left = 420
+      Top = 19
+      Width = 190
+      Height = 13
+      AutoSize = False
+      Caption = 'SoC temp: N/A'
+    end
+    object lblSoCClock: TLabel
+      Left = 624
+      Top = 19
+      Width = 190
+      Height = 13
+      AutoSize = False
+      Caption = 'SoC clock: N/A'
+    end
   end
   object tmrUpdate: TTimer
     OnTimer = tmrUpdateTimer

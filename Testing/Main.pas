@@ -38,6 +38,11 @@ type
     lstNodes: TListBox;
     memDiagnostics: TMemo;
     lblDiagnostics: TLabel;
+    gbAPU: TGroupBox;
+    lblCPUTemperature: TLabel;
+    lblCPUClock: TLabel;
+    lblSoCTemperature: TLabel;
+    lblSoCClock: TLabel;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure tmrUpdateTimer(Sender: TObject);
@@ -47,6 +52,7 @@ type
     FADL: TADL;
     FD3DKMT: TD3DKMTStatistics;
     function FormatStat(AValue: Integer; ASupported: Boolean): String;
+    function FormatPMLogStat(AAdapter: TADLAdapter; ASensor: ADLSensorType; const AUnit: String): String;
     procedure UpdateDiagnostics;
     procedure UpdateNodes;
   public
@@ -75,6 +81,14 @@ function TfrmMain.FormatStat(AValue: Integer; ASupported: Boolean): String;
 begin
   if ASupported then
     Result:=IntToStr(AValue)
+  else
+    Result:='N/A';
+end;
+
+function TfrmMain.FormatPMLogStat(AAdapter: TADLAdapter; ASensor: ADLSensorType; const AUnit: String): String;
+begin
+  if AAdapter.PMLogSensorSupported[ASensor] then
+    Result:=IntToStr(AAdapter.PMLogSensorValue[ASensor]) + ' ' + AUnit
   else
     Result:='N/A';
 end;
@@ -121,6 +135,10 @@ begin
     edLoad.Text:=FormatStat(Adapter.Activity, Adapter.HasActivity);
     edClock.Text:=FormatStat(Adapter.Clock, Adapter.HasClock);
     edMemory.Text:=FormatStat(Adapter.Memory, Adapter.HasMemory);
+    lblCPUTemperature.Caption:='CPU temp: ' + FormatPMLogStat(Adapter, PMLOG_TEMPERATURE_CPU, #176'C');
+    lblCPUClock.Caption:='CPU clock: ' + FormatPMLogStat(Adapter, PMLOG_CLK_CPUCLK, 'MHz');
+    lblSoCTemperature.Caption:='SoC temp: ' + FormatPMLogStat(Adapter, PMLOG_TEMPERATURE_SOC, #176'C');
+    lblSoCClock.Caption:='SoC clock: ' + FormatPMLogStat(Adapter, PMLOG_CLK_SOCCLK, 'MHz');
     if Adapter.MemorySize > 0 then
       edVRAM.Text:=IntToStr(Round(Adapter.MemorySize / 1024 / 1024))
     else
@@ -149,6 +167,8 @@ begin
 end;
 
 procedure TfrmMain.UpdateDiagnostics;
+const
+  ADAPTER_TYPE_NAMES: array[TADLAdapterType] of string = ('Unknown', 'Discrete', 'Integrated');
 var
   Adapter: TADLAdapter;
   Lines: TStringList;
@@ -169,10 +189,15 @@ begin
   try
     Lines.Add(Format('Adapter %d: %s', [cbAdapter.ItemIndex, Adapter.Name]));
     Lines.Add(Format('ADL index: %d', [Adapter.Index]));
+    Lines.Add('Adapter type: ' + ADAPTER_TYPE_NAMES[Adapter.AdapterType]);
     Lines.Add(Format('Location: bus %d, device %d, function %d', [Adapter.BusNumber, Adapter.DeviceNumber, Adapter.FunctionNumber]));
     Lines.Add(Format('Display: %s', [Adapter.Display]));
     Lines.Add(Format('PNP: %s', [Adapter.PNP]));
     Lines.Add(Format('Driver: %s (%s)', [Adapter.DriverVersion, Adapter.DriverDate]));
+    if Adapter.MemoryBandwidth > 0 then
+      Lines.Add(Format('ADL memory bandwidth: %d MB/s (static)', [Adapter.MemoryBandwidth]))
+    else
+      Lines.Add('ADL memory bandwidth: N/A');
     Lines.Add(Format('Overdrive: supported=%s, enabled=%s, version=%d', [BoolToStr(Adapter.OverdriveSupported, True), BoolToStr(Adapter.OverdriveEnabled, True), Adapter.APIVersion]));
     Lines.Add(Format('PMLog: supported=%s, sharedMemorySupported=%s, backend=%s', [BoolToStr(Adapter.PMLogSupported, True), BoolToStr(Adapter.PMLogSharedMemorySupported, True), FADL.PMLogBackendName[Adapter]]));
     if Assigned(FD3DKMT) then

@@ -31,6 +31,7 @@ type
   ADL_ADAPTER_VIDEOBIOSINFO_GET = function(iNum: Integer; var lpBiosInfo: TADLBiosInfo): Integer; stdcall;
   ADL_ADAPTER_ID_GET = function(iNum: Integer; var lpId: Integer): Integer; stdcall;
   ADL_ADAPTER_MEMORYINFO_GET = function(iNum: Integer; var lpMemoryInfo: TADLMemoryInfo): Integer; stdcall;
+  ADL_ADAPTER_ASICFAMILYTYPE_GET = function(iAdapterIndex: Integer; var lpAsicTypes, lpValids: Integer): Integer; stdcall;
   ADL_ADAPTER_CONFIGMEMORY_GET = function(iAdapterIndex: Integer; iScreenWidth, iScreenHeight, displayFeatureMask, numDisplays: Integer; var displayFeatureList: TADLMemoryDisplayFeatures; var iNumMemTypes: Integer; var lppMemRequired: LPADLMemoryRequired): Integer; stdcall;
 
   ADL_ADAPTERX2_CAPS = function(iAdapterIndex: Integer; var iCaps: Integer): Integer; stdcall;

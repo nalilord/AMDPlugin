@@ -2,7 +2,11 @@
 {                                                       }
 {       AMDPlugin - Rainmeter AMD GPU Plugin            }
 {                                                       }
-{       Version 0.10                                    }
+{       Version 0.11                                    }
+{                                                       }
+{       2026-12-02 - 0.11                               }
+{         Added APU measures and GPU fan availability   }
+{         Added video engine aliases and usage baseline }
 {                                                       }
 {       2026-12-01 - 0.10                               }
 {         Refresh APU temperatures on every PMLog poll  }
@@ -68,7 +72,10 @@ type
     MemorySize, MemoryUsage, SharedLimit, DedicatedLimit, SharedUsage, DedicatedUsage, MemoryBandwidth, AdapterName,
     AdapterActive, FanSpeedPercentMin, FanSpeedPercentMax, FanSpeedRPMMin, FanSpeedRPMMax, BiosDate, BiosVersion,
     BiosPartNumber, AdapterIdentifier, NumberOfAdapters, NumberOfDisplays, DriverDate, DriverVersion,
-    PMLogSupported, PMLogSharedMemorySupported, PMLogBackend);
+    PMLogSupported, PMLogSharedMemorySupported, PMLogBackend,
+    CPUTemperature, CPUClock, SoCTemperature, SoCClock,
+    CPUTemperatureSupported, CPUClockSupported, SoCTemperatureSupported, SoCClockSupported,
+    AdapterType, FanSpeedRPMSupported, VideoEncodeUsage, VideoCodecUsage);
 
 const
   MEASUREID_NAMES: Array[TMeasureID] of String = ('Unknown', 'APIVersion', 'Temperature', 'TemperatureEdge', 'Clock', 'MemoryClock', 'Voltage', 'Activity', 'Usage', 'PerformanceLevel',
@@ -76,7 +83,10 @@ const
     'MemorySize', 'MemoryUsage', 'SharedLimit', 'DedicatedLimit', 'SharedUsage', 'DedicatedUsage', 'MemoryBandwidth', 'AdapterName',
     'AdapterActive', 'FanSpeedPercentMin', 'FanSpeedPercentMax', 'FanSpeedRPMMin', 'FanSpeedRPMMax', 'BiosDate', 'BiosVersion',
     'BiosPartNumber', 'AdapterIdentifier', 'NumberOfAdapters', 'NumberOfDisplays', 'DriverDate', 'DriverVersion',
-    'PMLogSupported', 'PMLogSharedMemorySupported', 'PMLogBackend');
+    'PMLogSupported', 'PMLogSharedMemorySupported', 'PMLogBackend',
+    'CPUTemperature', 'CPUClock', 'SoCTemperature', 'SoCClock',
+    'CPUTemperatureSupported', 'CPUClockSupported', 'SoCTemperatureSupported', 'SoCClockSupported',
+    'AdapterType', 'FanSpeedRPMSupported', 'VideoEncodeUsage', 'VideoCodecUsage');
 
 type
   TMeasure = class
@@ -179,7 +189,8 @@ begin
     end;
 
     if Measure.Typ IN [mtMixed, mtD3DKTMNodes] then
-      if (Measure.ID IN [MemoryUsage, SharedLimit, DedicatedLimit, SharedUsage, DedicatedUsage]) OR (Measure.D3DKMTNodeEngine >= 0) then
+      if (Measure.ID IN [MemoryUsage, SharedLimit, DedicatedLimit, SharedUsage, DedicatedUsage,
+                         VideoEncodeUsage, VideoCodecUsage]) OR (Measure.D3DKMTNodeEngine >= 0) then
         if (Measure.Adapter >= 0) AND (Measure.Adapter < ADL.AdapterCount) then
           if D3DKMT.ContainsKey(ADL.Adapters[Measure.Adapter].PNP) then
           begin
@@ -204,6 +215,7 @@ end;
 function Update(AData: Pointer): Double; stdcall;
 var
   Measure: TMeasure;
+  Adapter: TADLAdapter;
 begin
   Result:=0.0;
 
@@ -217,6 +229,7 @@ begin
     begin
       if (Measure.Adapter >= 0) AND (Measure.Adapter < ADL.AdapterCount) then
       begin
+        Adapter:=ADL.Adapters[Measure.Adapter];
         case Measure.ID of
           APIVersion          : Result:=ADL.Adapters[Measure.Adapter].APIVersion;
           Temperature         : Result:=ADL.Adapters[Measure.Adapter].TempHotspot;
@@ -231,6 +244,7 @@ begin
           PCIECurrentBusLanes : Result:=ADL.Adapters[Measure.Adapter].BusLanes;
           PCIEMaxBusLanes     : Result:=ADL.Adapters[Measure.Adapter].BusLanesMax;
           FanSpeedRPM         : Result:=ADL.Adapters[Measure.Adapter].FanRPM;
+          FanSpeedRPMSupported: Result:=Integer(Adapter.HasFanRPM);
           FanSpeedPercent     : Result:=ADL.Adapters[Measure.Adapter].Fan;
           MemorySize          : Result:=ADL.Adapters[Measure.Adapter].MemorySize;
           MemoryUsage         : if Assigned(Measure.D3DKMTStatistics) then Result:=Measure.D3DKMTStatistics.MemoryUsage;
@@ -239,14 +253,27 @@ begin
           SharedUsage         : if Assigned(Measure.D3DKMTStatistics) then Result:=Measure.D3DKMTStatistics.SharedUsage;
           DedicatedUsage      : if Assigned(Measure.D3DKMTStatistics) then Result:=Measure.D3DKMTStatistics.DedicatedUsage;
           MemoryBandwidth     : Result:=ADL.Adapters[Measure.Adapter].MemoryBandwidth;
+          VideoEncodeUsage    : if Assigned(Measure.D3DKMTStatistics) then
+                                  Result:=Measure.D3DKMTStatistics.GetEngineUsage(DXGK_ENGINE_TYPE_VIDEO_ENCODE);
+          VideoCodecUsage     : if Assigned(Measure.D3DKMTStatistics) then
+                                  Result:=Measure.D3DKMTStatistics.GetEngineUsage(DXGK_ENGINE_TYPE_VIDEO_CODEC);
           FanSpeedPercentMin  : Result:=0;
           FanSpeedPercentMax  : Result:=100;
           FanSpeedRPMMin      : Result:=0;
           FanSpeedRPMMax      : Result:=ADL.Adapters[Measure.Adapter].FanMaxRPM;
           NumberOfAdapters    : Result:=ADL.AdapterCount;
+          AdapterType         : Result:=Ord(Adapter.AdapterType);
           PMLogSupported      : Result:=Integer(ADL.Adapters[Measure.Adapter].PMLogSupported);
           PMLogSharedMemorySupported: Result:=Integer(ADL.Adapters[Measure.Adapter].PMLogSharedMemorySupported);
           PMLogBackend        : Result:=Integer(ADL.Adapters[Measure.Adapter].PMLogBackend);
+          CPUTemperature      : Result:=Adapter.PMLogSensorValue[PMLOG_TEMPERATURE_CPU];
+          CPUClock            : Result:=Adapter.PMLogSensorValue[PMLOG_CLK_CPUCLK];
+          SoCTemperature      : Result:=Adapter.PMLogSensorValue[PMLOG_TEMPERATURE_SOC];
+          SoCClock            : Result:=Adapter.PMLogSensorValue[PMLOG_CLK_SOCCLK];
+          CPUTemperatureSupported: Result:=Integer(Adapter.PMLogSensorSupported[PMLOG_TEMPERATURE_CPU]);
+          CPUClockSupported   : Result:=Integer(Adapter.PMLogSensorSupported[PMLOG_CLK_CPUCLK]);
+          SoCTemperatureSupported: Result:=Integer(Adapter.PMLogSensorSupported[PMLOG_TEMPERATURE_SOC]);
+          SoCClockSupported   : Result:=Integer(Adapter.PMLogSensorSupported[PMLOG_CLK_SOCCLK]);
         end;
       end;
     end else
@@ -318,7 +345,7 @@ end;
 
 function GetPluginVersion: Cardinal; stdcall;
 begin
-  Result:=10;
+  Result:=11;
 end;
 
 function GetPluginAuthor: PWideChar; stdcall;

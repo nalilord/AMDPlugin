@@ -13,6 +13,8 @@ type
     LastTime: Int64;
     LastQPC: Int64;
     UsagePercent: Double;
+    procedure ApplySample(ARunningTime, AQPC, AQPCFrequency: Int64);
+    function MatchesType(AEngineType: DXGK_ENGINE_TYPE): Boolean;
   end;
 
   TD3DKMTStatistics = class
@@ -37,6 +39,7 @@ type
     constructor Create(ADevicePNP: String);
     destructor Destroy; override;
     procedure Update;
+    function GetEngineUsage(AEngineType: DXGK_ENGINE_TYPE): Double;
     property MemoryUsage: UInt64 read FMemoryUsage;
     property SharedLimit: UInt64 read FSharedLimit;
     property DedicatedLimit: UInt64 read FDedicatedLimit;
@@ -50,12 +53,44 @@ type
 implementation
 
 uses
-  System.StrUtils;
+  System.Math, System.StrUtils;
 
 { Global }
 
 const
   TDXGKEngineTypeName: Array[DXGK_ENGINE_TYPE] of String = ('Other', '3D', 'Video Decode', 'Video Encode', 'Video Processing', 'Scene Assembly', 'Copy', 'Overlay', 'Crypto', 'Video Codec', '');
+
+procedure TD3DKMTNodeEngine.ApplySample(ARunningTime, AQPC, AQPCFrequency: Int64);
+const
+  HNS_PER_SEC = 10000000;
+var
+  ElapsedHNS: Double;
+begin
+  UsagePercent:=0;
+  // The driver counter is cumulative, so the first sample only sets a baseline.
+  if (LastQPC <> 0) AND (AQPC > LastQPC) AND (ARunningTime >= LastTime) then
+  begin
+    ElapsedHNS:=((AQPC - LastQPC) / AQPCFrequency) * HNS_PER_SEC;
+    UsagePercent:=Min(100.0, ((ARunningTime - LastTime) / ElapsedHNS) * 100.0);
+  end;
+  LastTime:=ARunningTime;
+  LastQPC:=AQPC;
+end;
+
+function TD3DKMTNodeEngine.MatchesType(AEngineType: DXGK_ENGINE_TYPE): Boolean;
+var
+  LabelText: String;
+begin
+  if Typ = AEngineType then
+    Exit(True);
+  if (Typ <> DXGK_ENGINE_TYPE_OTHER) OR
+     NOT (AEngineType IN [DXGK_ENGINE_TYPE_VIDEO_ENCODE, DXGK_ENGINE_TYPE_VIDEO_CODEC]) then
+    Exit(False);
+
+  // Some AMD drivers describe their video engine only in the friendly name.
+  LabelText:=TDXGKEngineTypeName[AEngineType];
+  Result:=SameText(LabelText, Name) OR StartsText(LabelText + ' ', Name);
+end;
 
 { TD3DKMTStatistics }
 
@@ -100,7 +135,6 @@ var
   SegmentInfo: D3DKMT_SEGMENTSIZEINFO;
   NodeMetaData: D3DKMT_NODEMETADATA;
   Engine: TD3DKMTNodeEngine;
-  NowQPC: Int64;
 begin
   FInitialized:=True;
 
@@ -118,20 +152,16 @@ begin
       FSegments:=QueryStats.QueryResult.AdapterInformation.NbSegments;
       FNodeCount:=QueryStats.QueryResult.AdapterInformation.NodeCount;
 
-      QueryPerformanceCounter(NowQPC);
-
       // Query nodes
       FNodeMetadataFailures:=0;
       for I:=0 to Integer(FNodeCount) - 1 do
       begin
         // NodeCount is authoritative. Metadata only supplies the type/name,
         // so a driver metadata failure must not remove an otherwise valid node.
+        Engine:=Default(TD3DKMTNodeEngine);
         Engine.Id:=I;
         Engine.Typ:=DXGK_ENGINE_TYPE_OTHER;
         Engine.Name:=Format('Node %d', [I]);
-        Engine.LastTime:=0;
-        Engine.LastQPC:=NowQPC;
-        Engine.UsagePercent:=0.0;
 
         ZeroMemory(@QueryAdapterInfo, SizeOf(QueryAdapterInfo));
         ZeroMemory(@NodeMetaData, SizeOf(NodeMetaData));
@@ -179,10 +209,7 @@ var
   QueryStats: D3DKMT_QUERYSTATISTICS;
   BytesCommitted: UInt64;
   Engine: TD3DKMTNodeEngine;
-  NowQPC, QPCDiff: Int64;
-  DeltaGPU, ElapsedHNS: Int64;
-const
-  HNS_PER_SEC = 10000000;
+  NowQPC: Int64;
 begin
   FMemoryUsage:=0;
   FSharedUsage:=0;
@@ -222,22 +249,22 @@ begin
 
       if Succeeded(D3DKMTQueryStatistics(QueryStats)) then
       begin
-        QPCDiff:=NowQPC - Engine.LastQPC;
-
-        if QPCDiff > 0 then
-        begin
-          DeltaGPU:=QueryStats.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart - Engine.LastTime;
-          ElapsedHNS:=(QPCDiff * HNS_PER_SEC) div FQPCFreq;
-
-          Engine.UsagePercent:=(DeltaGPU / ElapsedHNS) * 100.0;
-          Engine.LastTime:=QueryStats.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart;
-          Engine.LastQPC:=NowQPC;
-        end;
+        Engine.ApplySample(QueryStats.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart, NowQPC, FQPCFreq);
 
         FNodeEngines[I]:=Engine;
       end;
     end;
   end;
+end;
+
+function TD3DKMTStatistics.GetEngineUsage(AEngineType: DXGK_ENGINE_TYPE): Double;
+var
+  Engine: TD3DKMTNodeEngine;
+begin
+  Result:=0;
+  for Engine in FNodeEngines.Values do
+    if Engine.MatchesType(AEngineType) then
+      Result:=Max(Result, Engine.UsagePercent);
 end;
 
 end.

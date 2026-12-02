@@ -2,7 +2,10 @@
 {                                                       }
 {       TADL Class for the AMD Display Library          }
 {                                                       }
-{       Version 0.9                                     }
+{       Version 0.11                                    }
+{                                                       }
+{       2026-12-02 - 0.11                               }
+{         Added adapter classification and sensor flags }
 {                                                       }
 {       2026-07-09 - 0.9                                }
 {         Added shared-memory PMLog backend             }
@@ -33,12 +36,14 @@ uses
 
 type
   TADLPMLogBackend = (plbNone, plbLegacyQuery, plbSharedMemory);
+  TADLAdapterType = (aatUnknown, aatDiscrete, aatIntegrated);
 
   TADLAdapter = class
   private
     FUpdate: Boolean;
     FPNP: String;
     FIndex: Integer;
+    FAdapterType: TADLAdapterType;
     FBiosPartNumber: String;
     FBiosVersion: String;
     FBiosDate: String;
@@ -96,6 +101,7 @@ type
     function SensorSupported(ASensor: ADLSensorType): Boolean;
     function SensorValue(ASensor: ADLSensorType): Integer;
     property Index: Integer read FIndex;
+    property AdapterType: TADLAdapterType read FAdapterType;
     property APIVersion: Integer read FAPIVersion;
     property OverdriveSupported: Boolean read FOverdriveSupported;
     property OverdriveEnabled: Boolean read FOverdriveEnabled;
@@ -163,6 +169,7 @@ type
     FAdapter_AdapterInfo: ADL_ADAPTER_ADAPTERINFO_GET;
     FAdapter_VideoBiosInfo: ADL_ADAPTER_VIDEOBIOSINFO_GET;
     FAdapter_MemoryInfo: ADL_ADAPTER_MEMORYINFO_GET;
+    FAdapter_ASICFamilyType: ADL_ADAPTER_ASICFAMILYTYPE_GET;
     FAdapter_Active: ADL_ADAPTER_ACTIVE_GET;
     FOverdrive_Caps: ADL_OVERDRIVE_CAPS;
     // -- ADL2 --
@@ -199,11 +206,13 @@ type
     function GetAdapterCount: Integer;
     function GetAdapters(Index: Integer): TADLAdapter;
     function GetPMLogBackendName(AAdapter: TADLAdapter): String;
+    function QueryAdapterType(AAdapterIndex: Integer): TADLAdapterType;
   protected
     function GetAdapaterByLocation(ABusNumber, ADeviceNumber, AFunctionNumber: Integer): TADLAdapter;
     function ReadLegacyPMLog(AAdapterInfo: TAdapterInfo; AAdapter: TADLAdapter; var ALogData: TADLPMLogDataOutput): Boolean;
     function ReadSharedMemoryPMLog(AAdapterInfo: TAdapterInfo; AAdapter: TADLAdapter; var ALogData: TADLPMLogDataOutput): Boolean;
     procedure ApplyPMLogData(AAdapter: TADLAdapter; const ALogData: TADLPMLogDataOutput);
+    procedure ClearPMLogData(AAdapter: TADLAdapter);
     procedure Initialize;
     procedure Finalize;
     procedure StopPMLog(AAdapter: TADLAdapter);
@@ -279,6 +288,7 @@ begin
     FAdapter_NumberOfAdapters:=GetProcAddress(FDLLHandle, 'ADL_Adapter_NumberOfAdapters_Get');
     FAdapter_VideoBiosInfo:=GetProcAddress(FDLLHandle, 'ADL_Adapter_VideoBiosInfo_Get');
     FAdapter_MemoryInfo:=GetProcAddress(FDLLHandle, 'ADL_Adapter_MemoryInfo_Get');
+    FAdapter_ASICFamilyType:=GetProcAddress(FDLLHandle, 'ADL_Adapter_ASICFamilyType_Get');
     FAdapter_AdapterInfo:=GetProcAddress(FDLLHandle, 'ADL_Adapter_AdapterInfo_Get');
     FAdapter_Active:=GetProcAddress(FDLLHandle, 'ADL_Adapter_Active_Get');
     FOverdrive_Caps:=GetProcAddress(FDLLHandle, 'ADL_Overdrive_Caps');
@@ -343,6 +353,21 @@ begin
   end;
 end;
 
+function TADL.QueryAdapterType(AAdapterIndex: Integer): TADLAdapterType;
+var
+  AsicTypes, ValidFlags: Integer;
+begin
+  Result:=aatUnknown;
+  AsicTypes:=0;
+  ValidFlags:=0;
+  if Assigned(FAdapter_ASICFamilyType) AND
+     (FAdapter_ASICFamilyType(AAdapterIndex, AsicTypes, ValidFlags) = ADL_OK) then
+    case AsicTypes AND ValidFlags AND (ADL_ASIC_DISCRETE OR ADL_ASIC_INTEGRATED) of
+      ADL_ASIC_DISCRETE: Result:=aatDiscrete;
+      ADL_ASIC_INTEGRATED: Result:=aatIntegrated;
+    end;
+end;
+
 procedure TADL.Update;
 var
   Registry: TRegistry;
@@ -393,6 +418,7 @@ begin
           try
             Adapter.FUpdate:=True;
             Adapter.FIndex:=AdapterInfo.iAdapterIndex;
+            Adapter.FAdapterType:=QueryAdapterType(Adapter.FIndex);
             Adapter.FName:=String(AnsiString(AdapterInfo.strAdapterName));
             Adapter.FPNP:=String(AnsiString(AdapterInfo.strPNPString));
             Adapter.FDisplay:=String(AnsiString(AdapterInfo.strDisplayName));
@@ -485,10 +511,15 @@ begin
             ApplyPMLogData(Adapter, LogData)
           else
           begin
+            ClearPMLogData(Adapter);
             Adapter.FHasTempEdge:=False;
             Adapter.FHasTempHotspot:=False;
             Adapter.FTempEdge:=0;
             Adapter.FTempHotspot:=0;
+            Adapter.FHasFan:=False;
+            Adapter.FHasFanRPM:=False;
+            Adapter.FFan:=0;
+            Adapter.FFanRPM:=0;
             if (IsSupported <> 0) AND (IsEnabled <> 0) AND (Version = 7) then
             begin
               if (@FOverdriveN_Temperature <> nil) AND
@@ -551,20 +582,24 @@ begin
                 begin
                   AdapterFanSpeed.iSize:=SizeOf(AdapterFanSpeed);
                   AdapterFanSpeed.iSpeedType:=ADL_DL_FANCTRL_SPEED_TYPE_PERCENT;
-                  FOverdrive5_FanSpeed(AdapterInfo.iAdapterIndex, 0, AdapterFanSpeed);
-                  Adapter.FFan:=AdapterFanSpeed.iFanSpeed;
-                  Adapter.FHasFan:=True;
+                  if FOverdrive5_FanSpeed(AdapterInfo.iAdapterIndex, 0, AdapterFanSpeed) = ADL_OK then
+                  begin
+                    Adapter.FFan:=AdapterFanSpeed.iFanSpeed;
+                    Adapter.FHasFan:=True;
+                  end;
                 end;
 
                 if (AdapterFanSpeedInfo.iFlags AND ADL_DL_FANCTRL_SUPPORTS_RPM_READ) = ADL_DL_FANCTRL_SUPPORTS_RPM_READ then
                 begin
                   AdapterFanSpeed.iSize:=SizeOf(AdapterFanSpeed);
                   AdapterFanSpeed.iSpeedType:=ADL_DL_FANCTRL_SPEED_TYPE_RPM;
-                  FOverdrive5_FanSpeed(AdapterInfo.iAdapterIndex, 0, AdapterFanSpeed);
-                  Adapter.FFanRPM:=AdapterFanSpeed.iFanSpeed;
-                  Adapter.FHasFanRPM:=True;
-                  if Adapter.FFan > 0 then // Try to calc the max RPM here
-                    Adapter.FFanMaxRPM:=Round(Adapter.FFanRPM / Adapter.FFan * 100);
+                  if FOverdrive5_FanSpeed(AdapterInfo.iAdapterIndex, 0, AdapterFanSpeed) = ADL_OK then
+                  begin
+                    Adapter.FFanRPM:=AdapterFanSpeed.iFanSpeed;
+                    Adapter.FHasFanRPM:=True;
+                    if Adapter.FFan > 0 then // Try to calc the max RPM here
+                      Adapter.FFanMaxRPM:=Round(Adapter.FFanRPM / Adapter.FFan * 100);
+                  end;
                 end;
               end;
 
@@ -716,16 +751,6 @@ begin
           PMLOG_TEMPERATURE_VRMVDD: ;
           PMLOG_TEMPERATURE_LIQUID: ;
           PMLOG_TEMPERATURE_PLX: ;
-          PMLOG_FAN_RPM:
-          begin
-            AAdapter.FFanRPM:=value;
-            AAdapter.FHasFanRPM:=True;
-          end;
-          PMLOG_FAN_PERCENTAGE:
-          begin
-            AAdapter.FFan:=value;
-            AAdapter.FHasFan:=True;
-          end;
           PMLOG_SOC_VOLTAGE: ;
           PMLOG_SOC_POWER: ;
           PMLOG_SOC_CURRENT: ;
@@ -803,6 +828,11 @@ begin
         end;
     end;
 
+  AAdapter.FHasFan:=AAdapter.PMLogSensorSupported[PMLOG_FAN_PERCENTAGE];
+  AAdapter.FFan:=AAdapter.PMLogSensorValue[PMLOG_FAN_PERCENTAGE];
+  AAdapter.FHasFanRPM:=AAdapter.PMLogSensorSupported[PMLOG_FAN_RPM];
+  AAdapter.FFanRPM:=AAdapter.PMLogSensorValue[PMLOG_FAN_RPM];
+
   S:=PMLOG_TEMPERATURE_EDGE;
   if not AAdapter.FSensorSupported[S] then
     S:=PMLOG_TEMPERATURE_GFX;
@@ -819,6 +849,13 @@ begin
     AAdapter.FTempHotspot:=AAdapter.FSensorValues[PMLOG_TEMPERATURE_HOTSPOT]
   else
     AAdapter.FTempHotspot:=0;
+end;
+
+procedure TADL.ClearPMLogData(AAdapter: TADLAdapter);
+begin
+  AAdapter.FPMLogSupported:=False;
+  FillChar(AAdapter.FSensorSupported, SizeOf(AAdapter.FSensorSupported), 0);
+  FillChar(AAdapter.FSensorValues, SizeOf(AAdapter.FSensorValues), 0);
 end;
 
 procedure TADL.StopPMLog(AAdapter: TADLAdapter);
@@ -884,6 +921,7 @@ begin
   @FAdapter_NumberOfAdapters:=nil;
   @FAdapter_VideoBiosInfo:=nil;
   @FAdapter_MemoryInfo:=nil;
+  @FAdapter_ASICFamilyType:=nil;
   @FAdapter_AdapterInfo:=nil;
   @FAdapter_Active:=nil;
   @FOverdrive_Caps:=nil;
@@ -964,7 +1002,10 @@ end;
 
 function TADLAdapter.SensorValue(ASensor: ADLSensorType): Integer;
 begin
-  Result:=FSensorValues[ASensor];
+  if FSensorSupported[ASensor] then
+    Result:=FSensorValues[ASensor]
+  else
+    Result:=0;
 end;
 
 end.
